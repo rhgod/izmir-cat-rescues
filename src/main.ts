@@ -1,11 +1,16 @@
 import '@fontsource-variable/gabarito'
+import '@fontsource/jersey-15'
 import './style.css'
 import type { Packed } from '../scripts/pack.ts'
 import { drawCard } from './card.ts'
 import raw from './cats.json'
-import { createMap } from './map.ts'
+import { createGame, rescued } from './game.ts'
+import { detour, distance, project, routeTo, type XY } from './geo.ts'
 import { clock, emptyDays, izmirNow, onThisDay, placeStats, search, sun, totalDays, type PlaceStats, type Rescue } from './rescues.ts'
 import { sky } from './sky.ts'
+import { meow, siren, sound } from './sound.ts'
+import { invent } from './sprites.ts'
+import { createWorld } from './world.ts'
 
 const data = raw as unknown as Packed
 const stats = placeStats(data)
@@ -22,80 +27,124 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', classNam
 }
 const where = (r: Rescue) => (r.place < 0 ? 'Mahallesi yazılmamış' : `${stats[r.place].name}, ${stats[r.place].district}`)
 
-// Today in earlier years
+// The show: rescues made on this day in earlier years, one after the other
 let now = izmirNow()
 let rescues: Rescue[] = []
-let light = sun(now.month, now.day)
-let minute = now.minute // the minute on screen
-let live = true
-let playing = 0
-let picked: Rescue | undefined
 let allShown = false // the log starts with the latest twelve
 
-const map = createMap($<SVGSVGElement>('map'), stats, (r) => { stop(); live = false; picked = r; paint() })
-const slider = $<HTMLInputElement>('slider')
-const play = $<HTMLButtonElement>('play')
-const back = $<HTMLButtonElement>('live')
+const stage = { month: now.month, day: now.day, cast: [] as Rescue[], next: 0, minute: now.minute, wait: 0, gap: 1, from: 0, to: 0 }
+let light = sun(now.month, now.day)
+let paused = matchMedia('(prefers-reduced-motion: reduce)').matches
+let saved = 0
+let speaker = 0 // the newest call-out owns the message box
+
+const say = (title: string, text: string) => { $('say-title').textContent = title; $('say-text').textContent = text }
+const world = createWorld($<HTMLCanvasElement>('map'), stats, (at, where) => {
+  if (where === 'sea') return say('Miyav!', 'Kediler suyu sevmez. Karaya bırak.')
+  if (where === 'far') return say('Orası İzmir değil', 'Kediyi il sınırının içine bırak, itfaiye yetişsin.')
+  send(at)
+})
+
+/** How long a truck is on screen for a drive: the real minutes, sped up, but never too brief to watch. */
+const seconds = (minutes: number, length: number) => Math.max(2.2, Math.min(7, 1.2 + (minutes > 0 ? minutes * 0.55 : length * 0.5)))
+function mission(way: XY[], drive: number, seed: number, title: string, text: string, end: string) {
+  const { name, coat } = invent(seed)
+  const id = ++speaker
+  world.look(way.at(-1)!)
+  world.send({
+    way, drive, name, coat,
+    onPhase(phase) {
+      if (phase === 'saved') { saved++; $('saved').textContent = number.format(saved); meow() }
+      if (phase === 'driving') siren()
+      if (id !== speaker) return
+      if (phase === 'waiting') say(title, `${text} Ağaçta bir kedi var!`)
+      if (phase === 'driving') say(title, `${text} İtfaiye yolda.`)
+      if (phase === 'climbing') say(title, `${text} Merdiven uzanıyor.`)
+      if (phase === 'saved') say(`${name} kurtarıldı!`, end)
+    },
+  })
+}
+function perform(r: Rescue) {
+  const place = stats[r.place]
+  if (!place?.at) return
+  // A neighbourhood that is newer than the routes borrows the way to its neighbour.
+  const way = routeTo(place.district, place.name) ?? wayTo(project(place.at[1], place.at[0])).way
+  const text = `${r.date.getUTCFullYear()}, saat ${clock(r.minute)}.`
+  mission(way, seconds(r.arrival, 0), r.id, where(r), text, r.arrival > 0 ? `${where(r)}. Ekip ${r.arrival} dakikada vardı.` : `${where(r)}.`)
+}
+/** The way to any spot, from the station that serves the nearest neighbourhood. */
+const served = stats.filter((s) => s.at && routeTo(s.district, s.name))
+function wayTo(at: XY) {
+  const gap = (s: PlaceStats) => distance(project(s.at![1], s.at![0]), at)
+  const near = served.reduce((a, b) => (gap(b) < gap(a) ? b : a))
+  return { near, way: detour(routeTo(near.district, near.name)!, at) }
+}
+/** A cat the visitor put on the map. */
+function send(at: XY) {
+  const { near, way } = wayTo(at)
+  const length = way.slice(1).reduce((sum, p, i) => sum + distance(way[i], p), 0)
+  mission(way, seconds(0, length), Math.floor(Math.random() * 1e6), `${near.name} yakınları, ${near.district}`, 'Bu kediyi sen bıraktın.', 'İhbarın için teşekkürler.')
+  stage.wait = Math.max(stage.wait, 3)
+}
+
+function setDay(month: number, day: number, minute: number) {
+  Object.assign(stage, { month, day, minute, cast: onThisDay(data, month, day).filter((r) => r.place >= 0 && stats[r.place].at) })
+  light = sun(month, day)
+  stage.next = stage.cast.findIndex((r) => r.minute >= minute)
+  if (stage.next < 0) stage.next = stage.cast.length
+  cue()
+}
+/** Lets the clock run to the next call-out: long gaps pass quickly, but the sky always has time to turn. */
+function cue() {
+  stage.from = stage.minute
+  stage.to = stage.cast[stage.next]?.minute ?? 1440
+  stage.gap = stage.wait = Math.max(1.9, Math.min(4.6, (stage.to - stage.from) / 26))
+}
+function play() {
+  if (paused || document.hidden || dialog.open) return
+  stage.wait -= 0.1
+  stage.minute = stage.from + (stage.to - stage.from) * (1 - Math.max(0, Math.min(stage.wait, stage.gap)) / stage.gap)
+  if (stage.wait <= 0) {
+    const r = stage.cast[stage.next]
+    if (r) { stage.next++; perform(r); cue() } else {
+      const tomorrow = new Date(Date.UTC(2024, stage.month - 1, stage.day + 1))
+      setDay(tomorrow.getUTCMonth() + 1, tomorrow.getUTCDate(), 0)
+    }
+  }
+  paint()
+}
+function paint() {
+  $('clock').textContent = clock(Math.min(1439, stage.minute))
+  $('date').textContent = dayMonth.format(Date.UTC(2024, stage.month - 1, stage.day))
+  world.setSky(stage.minute, light.rise, light.set)
+}
+
+const pause = $<HTMLButtonElement>('pause')
+function setPaused(on: boolean) { paused = on; world.pause(on); pause.textContent = on ? 'Oynat' : 'Durdur' }
+pause.addEventListener('click', () => setPaused(!paused))
+const noise = $<HTMLButtonElement>('sound')
+noise.addEventListener('click', () => { sound.on = !sound.on; noise.setAttribute('aria-pressed', String(sound.on)); noise.textContent = sound.on ? 'Sesi kapat' : 'Sesi aç'; if (sound.on) meow() })
+$('in').addEventListener('click', () => world.zoomBy(1.35))
+$('out').addEventListener('click', () => world.zoomBy(1 / 1.35))
+
+const dialog = $<HTMLDialogElement>('game')
+const game = createGame(dialog, () => {
+  const choice = rescues.filter((r) => r.place >= 0)
+  const r = choice[Math.floor(Math.random() * choice.length)]
+  if (!r) return { ...invent(Math.floor(Math.random() * 1e6)), story: '' }
+  return { ...invent(r.id), story: `${long.format(r.date)} günü ${where(r)} için gelen ihbarın kedisiydi.` }
+}, () => sky(now.minute, sun(now.month, now.day).rise, sun(now.month, now.day).set).night, badge)
+function badge() { const n = rescued().length; $('play').textContent = n ? `Sen de bir kedi kurtar (${n})` : 'Sen de bir kedi kurtar' }
+$('play').addEventListener('click', () => game.open())
+$('game-close').addEventListener('click', () => dialog.close())
+dialog.addEventListener('close', () => $('play').focus())
 
 function startDay() {
   rescues = onThisDay(data, now.month, now.day)
-  light = sun(now.month, now.day)
-  map.setRescues(rescues)
-  const date = dayMonth.format(Date.UTC(2024, now.month - 1, now.day))
-  const years = new Set(rescues.map((r) => r.date.getUTCFullYear())).size
-  $('lead').textContent = rescues.length
-    ? `Bugün ${date}. İzmir itfaiyesi önceki ${years} yılda, tam bugün, ${rescues.length} kez kedi kurtarmaya gitti. Her kedi, saati gelince haritada beliriyor.`
-    : `Bugün ${date}. Önceki yıllarda bu güne ait kedi kurtarma kaydı yok.`
-  $('log-title').textContent = `${date} tutanağı`
+  $('log-title').textContent = `${dayMonth.format(Date.UTC(2024, now.month - 1, now.day))} tutanağı`
   allShown = false
   log()
 }
-
-function paint() {
-  const colours = sky(minute, light.rise, light.set)
-  const root = document.documentElement
-  root.style.setProperty('--sea', colours.sea)
-  root.style.setProperty('--land', colours.land)
-  root.style.setProperty('--far', colours.far)
-  root.classList.toggle('dark', colours.dark)
-  root.classList.toggle('night', colours.night)
-
-  const past = rescues.filter((r) => r.minute <= minute)
-  if (!picked || picked.minute > minute) picked = past.at(-1)
-  map.show(minute, picked)
-  $('clock').textContent = clock(minute)
-  $('count').textContent = rescues.length && past.length === rescues.length ? `${rescues.length} kaydın tamamı` : `${rescues.length} kaydın ${past.length} tanesi`
-  slider.value = String(Math.floor(minute))
-  slider.setAttribute('aria-valuetext', clock(minute))
-  back.hidden = live
-  play.textContent = playing ? 'Durdur' : 'Günü baştan oynat'
-
-  const caption = $('caption')
-  if (!picked) { caption.replaceChildren(make('span', rescues.length ? 'Bu saate kadar kayıt yok.' : '')); return }
-  const speed = picked.arrival > 0 ? `Ekip ${picked.arrival} dakikada vardı.` : ''
-  caption.replaceChildren(make('strong', where(picked)), make('span', `${picked.date.getUTCFullYear()}, saat ${clock(picked.minute)}. ${speed}`))
-}
-
-function stop() { cancelAnimationFrame(playing); playing = 0 }
-
-play.addEventListener('click', () => {
-  if (playing) { stop(); paint(); return }
-  live = false
-  minute = 0
-  picked = undefined
-  let before = performance.now()
-  const step = (time: number) => {
-    minute += ((time - before) / 1000) * 48 // the whole day in half a minute
-    before = time
-    picked = rescues.filter((r) => r.minute <= minute).at(-1)
-    if (minute >= 1439) { minute = 1439; playing = 0 } else playing = requestAnimationFrame(step)
-    paint()
-  }
-  playing = requestAnimationFrame(step)
-  paint()
-})
-slider.addEventListener('input', () => { stop(); live = false; minute = Number(slider.value); picked = undefined; paint() })
-back.addEventListener('click', () => { stop(); live = true; picked = undefined; tick(); play.focus() })
 
 $('more').addEventListener('click', () => { allShown = true; log() })
 
@@ -124,10 +173,8 @@ function tick() {
   const newDay = next.day !== now.day
   const newMinute = next.minute !== now.minute
   now = next
-  if (live) { minute = now.minute; picked = undefined }
   if (newDay) startDay()
   else if (newMinute) log()
-  if (live || newDay) paint()
 }
 
 // Neighbourhood search
@@ -171,6 +218,14 @@ function open(s: PlaceStats, scroll = true) {
   $('share-status').textContent = ''
   card.hidden = false
   $('share').onclick = () => share(s)
+  $('visit').hidden = !s.at
+  $('visit').onclick = () => {
+    const at = project(s.at![1], s.at![0])
+    $('map').scrollIntoView({ block: 'start', behavior: 'smooth' })
+    world.look(at, true)
+    if (paused) setPaused(false)
+    send(at)
+  }
   if (scroll) card.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
 
@@ -212,7 +267,15 @@ $('hidden').textContent = number.format(data.rescues.filter((r) => r[4]).length)
 $('unplaced').textContent = number.format(data.rescues.filter((r) => r[2] < 0 || data.places[r[2]][2] === null).length)
 
 startDay()
+// Begin with the latest rescue that has already happened today, so that a truck leaves right away.
+const latest = rescues.filter((r) => r.minute <= now.minute && r.place >= 0 && stats[r.place].at).at(-1)
+setDay(now.month, now.day, latest?.minute ?? now.minute)
+if (latest) stage.wait = 0.3
+setPaused(paused)
+if (paused) say("İzmir'de bir kedi mahsur", 'Oynat düğmesine bas, itfaiyeler yola çıksın.')
+badge()
 paint()
+setInterval(play, 100)
 list()
 const linked = stats.find((s) => slug(s) === decodeURIComponent(location.hash.slice(1)))
 if (linked) open(linked)

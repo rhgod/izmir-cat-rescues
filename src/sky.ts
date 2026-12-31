@@ -1,19 +1,19 @@
 type Colour = [number, number, number]
-interface Light { sea: Colour; land: Colour; far: Colour }
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Colour
-const light = (sea: string, land: string, far: string): Light => ({ sea: rgb(sea), land: rgb(land), far: rgb(far) })
 
-const NIGHT = light('#14265a', '#2c437f', '#1b3069')
-const EDGE = light('#a8456b', '#d9736a', '#b9546c')
-const DAY = light('#63c5d6', '#b7cf75', '#84cdcf')
+/** What a pixel of the map can be. The order matches the colours below. */
+export const GROUND = { sea: 0, shallow: 1, far: 2, land: 3, minor: 4, middle: 5, major: 6 } as const
+const DAY = ['#4fb3d9', '#86d0e6', '#93c79b', '#a5d168', '#d9cf97', '#fff3cb', '#f9b64a'].map(rgb)
+const EDGE = ['#a94a78', '#c66a86', '#a2646f', '#c4825f', '#dba27d', '#ffd3a1', '#ff9f5a'].map(rgb)
+const NIGHT = ['#16235c', '#1f3070', '#1c2f5e', '#28465f', '#3d5877', '#70839f', '#cda05c'].map(rgb)
 
-const mix = (a: Colour, b: Colour, t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t)) as Colour
-const blend = (a: Light, b: Light, t: number): Light => ({ sea: mix(a.sea, b.sea, t), land: mix(a.land, b.land, t), far: mix(a.far, b.far, t) })
+const mix = (a: Colour[], b: Colour[], t: number) => a.map((c, i) => c.map((v, j) => Math.round(v + (b[i][j] - v) * t)) as Colour)
 
-/** Colours of sea and land for a minute of the day, given sunrise and sunset. */
+/** Colours of the map for a minute of the day, given sunrise and sunset. */
 export function sky(minute: number, rise: number, set: number) {
   // Positive after sunrise and before sunset, in minutes from the nearer of the two.
-  const height = Math.min(minute - rise, set - minute)
-  const now = height >= 45 ? DAY : height <= -45 ? NIGHT : height > 0 ? blend(EDGE, DAY, height / 45) : blend(EDGE, NIGHT, -height / 45)
-  return { sea: `rgb(${now.sea})`, land: `rgb(${now.land})`, far: `rgb(${now.far})`, dark: height < 22, night: height < 0 }
+  const height = Math.max(-50, Math.min(50, minute - rise, set - minute))
+  // In steps, like a console with few colours.
+  const step = Math.round(height / 5) / 10
+  return { key: step, colours: step >= 0 ? mix(EDGE, DAY, step) : mix(EDGE, NIGHT, -step), night: step < -0.2 }
 }
