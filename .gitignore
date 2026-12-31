@@ -26,3 +26,4 @@ dist-ssr
 
 # Raw OpenStreetMap download, see scripts/fetch-map.ts
 scripts/osm.json
+scripts/roads.json

@@ -1,6 +1,6 @@
 import type { Packed } from '../scripts/pack.ts'
 
-export interface Rescue { date: Date; minute: number; place: number; arrival: number; again: boolean }
+export interface Rescue { id: number; date: Date; minute: number; place: number; arrival: number; again: boolean }
 export interface PlaceStats {
   index: number; district: string; name: string; at: [number, number] | null
   count: number; rank: number; districtRank: number; districtSize: number; busiestHour: number; last: Date
@@ -22,11 +22,11 @@ export function izmirNow(now = new Date()) {
 export function onThisDay(data: Packed, month: number, day: number): Rescue[] {
   const found: Rescue[] = []
   const seen = new Set<string>()
-  for (const [offset, minute, place, arrival, harm] of data.rescues) {
+  for (const [id, [offset, minute, place, arrival, harm]] of data.rescues.entries()) {
     const date = new Date(start(data) + offset * DAY)
     if (harm || minute < 0 || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) continue
     const visit = `${offset}/${place}`
-    found.push({ date, minute, place, arrival, again: place >= 0 && seen.has(visit) })
+    found.push({ id, date, minute, place, arrival, again: place >= 0 && seen.has(visit) })
     seen.add(visit)
   }
   return found.sort((a, b) => a.minute - b.minute)
