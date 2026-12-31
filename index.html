@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>İzmir'in kurtarılan kedileri</title>
+    <meta name="description" content="İzmir itfaiyesinin önceki yıllarda, tam bugün kurtarmaya gittiği kediler. Saati gelince haritada beliriyorlar." />
+    <meta property="og:title" content="İzmir'in kurtarılan kedileri" />
+    <meta property="og:description" content="İzmir itfaiyesinin önceki yıllarda, tam bugün kurtarmaya gittiği kediler." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#14265a" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  </head>
+  <body>
+    <header class="hero">
+      <svg id="map" role="group" aria-label="İzmir haritası. Bugünün kedi kurtarma kayıtları mahallelerinde duruyor."></svg>
+      <div class="intro">
+        <h1>İzmir’in kurtarılan kedileri</h1>
+        <p id="lead"></p>
+      </div>
+      <div class="panel">
+        <p class="now"><span id="clock"></span> <span id="count"></span></p>
+        <input id="slider" type="range" min="0" max="1439" step="1" aria-label="Günün saati" />
+        <p id="caption"></p>
+        <div class="buttons">
+          <button id="play" type="button">Günü baştan oynat</button>
+          <button id="live" type="button" class="plain" hidden>Şu ana dön</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section aria-labelledby="search-title">
+        <h2 id="search-title">Senin mahallende kaç kedi?</h2>
+        <div class="split">
+          <div>
+            <label for="search">Mahalle veya ilçe</label>
+            <input id="search" type="search" autocomplete="off" placeholder="Örneğin Bostanlı" />
+            <p id="results-title" role="status"></p>
+            <ul id="results"></ul>
+          </div>
+          <article id="card" aria-live="polite" hidden>
+            <h3 id="card-name"></h3>
+            <p id="card-district"></p>
+            <p class="big"><span id="card-count"></span> kedi kurtarma kaydı</p>
+            <ul id="card-facts"></ul>
+            <button id="share" type="button">Görseli paylaş</button>
+            <p id="share-status" role="status"></p>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="log-title">
+        <h2 id="log-title"></h2>
+        <p id="log-left"></p>
+        <ul id="log"></ul>
+        <button id="more" type="button" class="outline" hidden></button>
+      </section>
+
+      <section aria-labelledby="empty-title">
+        <h2 id="empty-title"></h2>
+        <ul id="empty"></ul>
+        <p id="empty-note"></p>
+      </section>
+
+      <section aria-labelledby="notes-title" class="notes">
+        <h2 id="notes-title">Kayıtlar hakkında</h2>
+        <p>Veri <span id="span"></span> kapsıyor ve <span id="total"></span> kedi kurtarma kaydı içeriyor. Belediye her ay yenisini ekliyor. Her kayıt bir itfaiye ekibinin gidişi. Kaç kedi olduğunu veya kedinin neden orada kaldığını yazmıyor.</p>
+        <p>Ölüm veya yaralanma işlenmiş <span id="hidden"></span> kayıt sayılara dahil, ama haritada ve tutanakta gösterilmiyor. Konumu bulunamayan <span id="unplaced"></span> kayıt da haritada yok.</p>
+        <p>Kediler mahallelerinin yaklaşık yerinde duruyor. Üst üste binenleri biraz araladık.</p>
+        <p>2024 dosyasının ilk üç ayında bazı tarihlerin günü ile ayı yer değiştirmişti, düzelttik.</p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Veri: <a href="https://acikveri.bizizmir.com/tr/dataset/izmir-itfaiyesi-aks112-arama-kurtarma-vakalari-mudahale-istatistigi">İzmir Büyükşehir Belediyesi Açık Veri Portalı</a>,
+        <a href="https://creativecommons.org/licenses/by/4.0/deed.tr">CC BY 4.0</a>. Harita:
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap katkıcıları</a>. Belediyeyle veya itfaiyeyle bağlantısı yoktur.
+        Kod <a href="https://github.com/rhgod/izmir-cat-rescues">GitHub'da</a>.
+      </p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
